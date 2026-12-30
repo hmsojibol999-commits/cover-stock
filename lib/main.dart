@@ -48,9 +48,21 @@ int countModels(bool Function(Group) test) =>
 
 void save() {
   groups.removeWhere((g) => g.models.isEmpty);
-  file.writeAsStringSync(encode(groups));
+  File('${file.path}.tmp')
+    ..writeAsStringSync(encode(groups), flush: true)
+    ..renameSync(file.path);
   changes.value++;
 }
+
+Future<bool> confirm(BuildContext context, String question) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(title: Text(question), actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Na')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ha')),
+      ]),
+    ) ==
+    true;
 
 void open(BuildContext c, Widget w) => Navigator.push(c, MaterialPageRoute(builder: (_) => w));
 void say(BuildContext c, String s) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(s)));
@@ -85,7 +97,7 @@ Future<void> addModel(BuildContext context, String type, [Group? group]) async {
   }
   if (context.mounted) say(context, '$added ta add holo${skipped > 0 ? ', $skipped ta agei chilo' : ''}');
   if (added == 0) return;
-  if (group == null) groups.add(g);
+  if (!groups.contains(g)) groups.add(g);
   save();
   if (group == null && context.mounted) open(context, GroupPage(g));
 }
@@ -110,6 +122,7 @@ class _HomeState extends State<Home> {
       final data = await Clipboard.getData('text/plain');
       final restored = decode(data!.text!);
       if (restored.isEmpty) throw const FormatException();
+      if (!mounted || !await confirm(context, 'Ekhonkar data bodle backup boshabo?')) return;
       groups = restored;
       save();
       if (mounted) say(context, 'Restore hoyeche');
@@ -144,7 +157,9 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) => live((context) {
         final q = search.text;
-        final found = find(filter.isEmpty ? groups : groups.where((g) => g.type == filter).toList(), q);
+        final scope = filter.isEmpty ? groups : groups.where((g) => g.type == filter).toList();
+        final found = find(scope, q);
+        final others = suggest(scope, q);
         return Scaffold(
           appBar: AppBar(title: const Text('Cover Stock'), actions: [
             PopupMenuButton<String>(
@@ -174,10 +189,22 @@ class _HomeState extends State<Home> {
             if (normalize(q).isEmpty) ...[
               big('GLASS', Icons.smartphone, countModels((g) => g.type != 'cover'), const [Color(0xFF0E7490), Color(0xFF2563EB)], const GlassPage()),
               big('COVER', Icons.phone_android, countModels((g) => g.type == 'cover'), const [Color(0xFF7C3AED), Color(0xFFDB2777)], const BrandPage('cover')),
-            ] else if (found.isEmpty)
-              const Padding(padding: EdgeInsets.all(24), child: Text('Kono match pawa jayni'))
-            else
+            ] else ...[
+              if (others.isNotEmpty) ...[
+                Text(found.isEmpty ? 'Kon model? Chapun:' : 'Kachakachi nam:'),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 4, children: [
+                  for (final name in others) ActionChip(label: Text(name), onPressed: () => setState(() => search.text = name)),
+                ]),
+                const SizedBox(height: 8),
+              ],
+              if (found.isEmpty && others.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(normalize(q).length < 2 ? 'Aro ektu likhun' : 'Kono match pawa jayni'),
+                ),
               for (final g in found) GroupCard(g, q),
+            ],
           ]),
         );
       });
@@ -188,6 +215,8 @@ class GroupCard extends StatelessWidget {
   final Group group;
   final String query;
 
+  int _rank(String brand) => group.models.any((m) => m[0] == brand && matches(m, query)) ? 0 : 1;
+
   @override
   Widget build(BuildContext context) => Card(
         child: InkWell(
@@ -196,13 +225,15 @@ class GroupCard extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${titles[group.type]}  (${group.models.length} model)', style: Theme.of(context).textTheme.titleLarge),
-              for (final brand in group.brands) ...[
+              for (final brand in group.brands.toList()
+                ..sort((a, b) => _rank(a) - _rank(b))) ...[
                 Padding(
                   padding: const EdgeInsets.only(top: 10, bottom: 4),
                   child: Text(brand, style: TextStyle(fontWeight: FontWeight.bold, color: brandColor(context, brand))),
                 ),
                 Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final m in group.models.where((m) => m[0] == brand))
+                  for (final m in group.models.where((m) => m[0] == brand).toList()
+                    ..sort((a, b) => (matches(a, query) ? 0 : 1) - (matches(b, query) ? 0 : 1)))
                     Chip(
                       label: Text(m[1]),
                       backgroundColor: matches(m, query) ? Theme.of(context).colorScheme.primaryContainer : null,
@@ -332,7 +363,8 @@ class GroupPage extends StatelessWidget {
               title: Text('${m[0]} ${m[1]}'),
               trailing: IconButton(
                 icon: const Icon(Icons.remove_circle_outline),
-                onPressed: () {
+                onPressed: () async {
+                  if (!await confirm(context, '${m[0]} ${m[1]} muchben?')) return;
                   group.models.remove(m);
                   save();
                 },

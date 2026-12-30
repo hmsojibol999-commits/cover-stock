@@ -64,11 +64,22 @@ bool matches(List<String> m, String query) {
   return q.isNotEmpty && (normalize(m[1]) == q || normalize('${m[0]}${m[1]}') == q);
 }
 
-/// Exact model matches win; otherwise partial matches.
+/// Other model names containing the query, shortest first.
+List<String> suggest(List<Group> groups, String query) {
+  final q = normalize(expand(query));
+  if (q.length < 2) return [];
+  final names = {
+    for (final g in groups)
+      for (final m in g.models)
+        if (!matches(m, query) && normalize('${m[0]}${m[1]}').contains(q)) '${m[0]} ${m[1]}'
+  }.toList()
+    ..sort((a, b) => a.length != b.length ? a.length - b.length : a.compareTo(b));
+  return names.take(24).toList();
+}
+
+/// Only groups that contain exactly the searched model.
 List<Group> find(List<Group> groups, String query) {
   final q = normalize(expand(query));
   if (q.isEmpty) return [];
-  final exact = groups.where((g) => g.models.any((m) => matches(m, query))).toList();
-  if (exact.isNotEmpty) return exact;
-  return groups.where((g) => g.models.any((m) => normalize('${m[0]}${m[1]}').contains(q))).toList();
+  return groups.where((g) => g.models.any((m) => matches(m, query))).toList();
 }

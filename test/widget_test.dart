@@ -22,6 +22,12 @@ void main() {
     expect(canonicalBrand(groups, '1+'), 'OnePlus');
   });
 
+  test('partial text only suggests', () {
+    expect(find(groups, 'Y2'), isEmpty);
+    expect(suggest(groups, 'Y2'), isNotEmpty);
+    expect(suggest(groups, 'y'), isEmpty);
+  });
+
   test('duplicates are refused and data survives a round trip', () {
     expect(groups.first.add('vivo', 'y-20'), isFalse);
     expect(encode(decode(encode(groups))), encode(groups));
