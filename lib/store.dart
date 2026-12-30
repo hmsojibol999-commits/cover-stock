@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// Lower case, without spaces and punctuation. '+' is kept: A1 and A1+ differ.
-String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9+]'), '');
+String normalize(String s) => s.toLowerCase().replaceAll('plus', '+').replaceAll(RegExp(r'[^a-z0-9+]'), '');
 
 const aliases = {
   'rm': 'Redmi', 'mi': 'Xiaomi', 'xmi': 'Xiaomi', 'rme': 'Realme', 'sa': 'Samsung', 'vi': 'Vivo',
