@@ -32,7 +32,15 @@ def split_models(text):
     text = re.sub(r"\((?!(?:\d[a-z]?(?: pro| plus)?|20\d\d)\))[^()]*\)?", "", text, flags=re.I)
     return [t for t in (re.sub(r"\s+", " ", p).strip(" .;-") for p in text.split(",")) if t]
 
+# Unbranded names in the source; brands confirmed by the owner.
+OWNER = {"f27 pro plus": ("Oppo", "F27 Pro Plus"), "y35 new": ("Vivo", "Y35"), "t2 5g": ("Vivo", "T2 5G"),
+         "a1 5g": ("Oppo", "A1 5G"), "g54 power": ("Motorola", "G54 Power"), "spark 40c": ("Tecno", "Spark 40C"),
+         "yuva 4": ("Lava", "Yuva 4"), "k40 pro": ("Redmi", "K40 Pro"), "rx 17 pro": ("Oppo", "RX17 Pro"),
+         "wildfire e2": ("HTC", "Wildfire E2"), "wildfire x": ("HTC", "Wildfire X")}
+
 def parse(token):
+    if token.lower() in OWNER:
+        return OWNER[token.lower()]
     if NOISE.search(token):
         return None
     for pattern, brand, lead in BRANDS:
