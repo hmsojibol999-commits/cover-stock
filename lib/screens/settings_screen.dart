@@ -246,11 +246,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Expanded(
                 child: Builder(builder: (context) {
                   final needle = normalizeSearch(memberSearchController.text);
-                  final candidates = snapshot.models.where((model) {
-                    if (!model.availableTypes.contains(type)) return false;
-                    final brand = snapshot.brandFor(model.brandId)?.name ?? '';
-                    return needle.isEmpty || normalizeSearch('$brand ${model.name}').contains(needle);
-                  }).toList();
+                  final candidates = (needle.isEmpty
+                          ? snapshot.models
+                          : snapshot.searchModels(memberSearchController.text))
+                      .where((model) => model.availableTypes.contains(type))
+                      .toList();
+                  // Ticked models stay on top so they can be reviewed.
+                  if (needle.isEmpty) {
+                    candidates.sort((a, b) =>
+                        (selected.contains(b.id) ? 1 : 0) - (selected.contains(a.id) ? 1 : 0));
+                  }
                   return ListView.builder(
                     itemCount: candidates.length,
                     itemBuilder: (context, index) {
@@ -421,11 +426,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final snapshot = ref.watch(appControllerProvider).value;
     if (snapshot == null) return const Center(child: CircularProgressIndicator());
     final query = normalizeSearch(_modelSearch.text);
-    final models = snapshot.models.where((model) {
-      if (!_showAllModels && query.isEmpty) return false;
-      final brand = snapshot.brandFor(model.brandId)?.name ?? '';
-      return normalizeSearch('$brand ${model.name}').contains(query);
-    }).take(80).toList();
+    final models = (query.isNotEmpty
+            ? snapshot.searchModels(_modelSearch.text)
+            : (_showAllModels ? snapshot.models : const <DeviceModel>[]))
+        .take(80)
+        .toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('সেটিংস')),

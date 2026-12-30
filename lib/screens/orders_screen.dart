@@ -37,6 +37,7 @@ class OrdersScreen extends ConsumerWidget {
             .toList();
         if (members.isEmpty) continue;
         groupedModelIds.addAll(members.map((item) => item.id));
+        if (!members.any((item) => item.tracked.contains(type))) continue;
         final total = members.fold<int>(0, (sum, item) => sum + item.count(type));
         if (total <= snapshot.threshold) {
           final brands = members
@@ -56,7 +57,7 @@ class OrdersScreen extends ConsumerWidget {
       }
 
       for (final model in snapshot.models) {
-        if (groupedModelIds.contains(model.id) || !model.availableTypes.contains(type)) continue;
+        if (groupedModelIds.contains(model.id) || !model.tracked.contains(type)) continue;
         final count = model.count(type);
         if (count <= snapshot.threshold) {
           rows.add(_OrderRow(

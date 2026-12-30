@@ -18,6 +18,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   final _search = TextEditingController();
   _StockFilter _filter = _StockFilter.all;
   int? _selectedBrandId;
+  bool _showRelated = false;
 
   @override
   void dispose() {
@@ -27,15 +28,12 @@ class _StockScreenState extends ConsumerState<StockScreen> {
 
   bool _matches(DeviceModel model, AppSnapshot snapshot) {
     if (_selectedBrandId != null && model.brandId != _selectedBrandId) return false;
-    final query = normalizeSearch(_search.text);
-    final brand = snapshot.brandFor(model.brandId)?.name ?? '';
-    final textMatches = query.isEmpty || normalizeSearch('$brand ${model.name}').contains(query);
-    if (!textMatches) return false;
     final counts = model.availableTypes.map(model.count);
     return switch (_filter) {
       _StockFilter.all => true,
       _StockFilter.low => counts.any((count) => count > 0 && count <= snapshot.threshold),
-      _StockFilter.out => counts.any((count) => count == 0),
+      _StockFilter.out => model.availableTypes
+          .any((type) => model.tracked.contains(type) && model.count(type) == 0),
     };
   }
 
@@ -47,6 +45,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(
             content: const Text('১টি স্টক কমানো হয়েছে'),
+            persist: false,
             action: SnackBarAction(
               label: 'UNDO',
               onPressed: () {
@@ -64,7 +63,20 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   Widget build(BuildContext context) {
     final snapshot = ref.watch(appControllerProvider).value;
     if (snapshot == null) return const Center(child: CircularProgressIndicator());
-    final matching = snapshot.models.where((model) => _matches(model, snapshot)).toList(growable: false);
+    var source = snapshot.models;
+    var hidden = 0;
+    if (normalizeSearch(_search.text).isNotEmpty) {
+      final found = snapshot.searchSplit(_search.text);
+      final exact = found.exact.where((m) => _matches(m, snapshot)).toList();
+      final related = found.related.where((m) => _matches(m, snapshot)).toList();
+      if (exact.isEmpty || _showRelated) {
+        source = [...exact, ...related];
+      } else {
+        source = exact;
+        hidden = related.length;
+      }
+    }
+    final matching = source.where((model) => _matches(model, snapshot)).toList(growable: false);
 
     return Scaffold(
       appBar: AppBar(title: const Text('স্টক')),
@@ -93,7 +105,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
             controller: _search,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() => _showRelated = false),
             decoration: InputDecoration(
               hintText: 'ব্র্যান্ড বা মডেল খুঁজুন',
               prefixIcon: const Icon(Icons.search_rounded),
@@ -127,8 +139,14 @@ class _StockScreenState extends ConsumerState<StockScreen> {
               ? emptyState(icon: Icons.inventory_2_outlined, title: 'কোনো মডেল নেই', subtitle: 'ফিল্টার বদলান বা নতুন মডেল যোগ করুন।')
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                  itemCount: matching.length,
+                  itemCount: matching.length + (hidden > 0 ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (index == matching.length) {
+                      return TextButton(
+                        onPressed: () => setState(() => _showRelated = true),
+                        child: Text('আরও $hiddenটি কাছাকাছি মডেল দেখুন'),
+                      );
+                    }
                     final model = matching[index];
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
