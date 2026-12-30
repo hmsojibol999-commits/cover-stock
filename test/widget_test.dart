@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:cover_stock/store.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide find;
 
 void main() {
   final groups = decode(File('assets/data.json').readAsStringSync());

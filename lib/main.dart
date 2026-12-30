@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,11 +21,30 @@ Future<void> main() async {
   runApp(MaterialApp(
     title: 'Cover Stock',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF155E75)),
-    darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF155E75), brightness: Brightness.dark),
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(Brightness.dark),
     home: const Home(),
   ));
 }
+
+ThemeData appTheme(Brightness brightness) {
+  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF0E7490), brightness: brightness);
+  final round = RoundedRectangleBorder(borderRadius: BorderRadius.circular(20));
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: const AppBarTheme(centerTitle: true, scrolledUnderElevation: 0),
+    cardTheme: CardThemeData(elevation: 0, color: scheme.surfaceContainerHigh, shape: round, clipBehavior: Clip.antiAlias, margin: const EdgeInsets.all(6)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainerHighest,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none),
+    ),
+  );
+}
+
+int countModels(bool Function(Group) test) =>
+    {for (final g in groups.where(test)) for (final m in g.models) normalize('${m[0]} ${m[1]}')}.length;
 
 void save() {
   groups.removeWhere((g) => g.models.isEmpty);
@@ -95,16 +113,25 @@ class _HomeState extends State<Home> {
     }
   }
 
-  Widget big(String text, IconData icon, Widget page) => Card(
-        child: InkWell(
-          onTap: () => open(context, page),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 36),
-            child: Column(children: [
-              Icon(icon, size: 56),
-              const SizedBox(height: 8),
-              Text(text, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
-            ]),
+  Widget big(String text, IconData icon, int count, List<Color> colors, Widget page) => Card(
+        child: Ink(
+          decoration: BoxDecoration(gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight)),
+          child: InkWell(
+            onTap: () => open(context, page),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
+              child: Row(children: [
+                Icon(icon, size: 48, color: Colors.white),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(text, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
+                    Text('$count model', style: const TextStyle(color: Colors.white)),
+                  ]),
+                ),
+                const Icon(Icons.arrow_forward_rounded, color: Colors.white),
+              ]),
+            ),
           ),
         ),
       );
@@ -130,14 +157,13 @@ class _HomeState extends State<Home> {
               decoration: InputDecoration(
                 hintText: 'Model search korun (Y20, C55...)',
                 prefixIcon: const Icon(Icons.search),
-                border: const OutlineInputBorder(),
                 suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(search.clear)),
               ),
             ),
             const SizedBox(height: 12),
             if (normalize(q).isEmpty) ...[
-              big('GLASS', Icons.smartphone, const GlassPage()),
-              big('COVER', Icons.phone_android, const BrandPage('cover')),
+              big('GLASS', Icons.smartphone, countModels((g) => g.type != 'cover'), const [Color(0xFF0E7490), Color(0xFF2563EB)], const GlassPage()),
+              big('COVER', Icons.phone_android, countModels((g) => g.type == 'cover'), const [Color(0xFF7C3AED), Color(0xFFDB2777)], const BrandPage('cover')),
             ] else if (found.isEmpty)
               const Padding(padding: EdgeInsets.all(24), child: Text('Kono match pawa jayni'))
             else
@@ -221,7 +247,10 @@ class BrandPage extends StatelessWidget {
                     Card(
                       child: InkWell(
                         onTap: () => open(context, ModelPage(type, b)),
-                        child: Center(child: Text(b, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: brandColor(context, b)))),
+                        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Text(b, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: brandColor(context, b))),
+                          Text('${countModels((g) => g.type == type) == 0 ? 0 : {for (final g in groups.where((g) => g.type == type)) for (final m in g.models) if (m[0] == b) m[1]}.length} model'),
+                        ]),
                       ),
                     ),
                 ]),
