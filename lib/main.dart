@@ -1,110 +1,304 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
-import 'app.dart';
-import 'data/app_database.dart';
-import 'providers/app_controller.dart';
+import 'store.dart';
+
+const titles = {'flat': 'Glass Flat', 'curved': 'Glass Curved', 'cover': 'Cover'};
+final changes = ValueNotifier<int>(0);
+List<Group> groups = [];
+late File file;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const _DatabaseBootstrap());
-}
-
-/// Show a Flutter splash while SQLite is created and the bundled catalogue merges.
-class _DatabaseBootstrap extends StatefulWidget {
-  const _DatabaseBootstrap();
-
-  @override
-  State<_DatabaseBootstrap> createState() => _DatabaseBootstrapState();
-}
-
-class _DatabaseBootstrapState extends State<_DatabaseBootstrap> {
-  late final Future<AppDatabase> _databaseFuture = AppDatabase.open();
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<AppDatabase>(
-      future: _databaseFuture,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _DatabaseStartupError(error: snapshot.error.toString());
-        }
-        if (!snapshot.hasData) return const _DatabaseLoading();
-        return ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(snapshot.data!),
-          ],
-          child: const CoverStockApp(),
-        );
-      },
-    );
+  file = File('${(await getApplicationDocumentsDirectory()).path}/groups.json');
+  try {
+    groups = decode(await file.readAsString());
+  } catch (_) {
+    groups = decode(await rootBundle.loadString('assets/data.json'));
   }
+  runApp(MaterialApp(
+    title: 'Cover Stock',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(colorSchemeSeed: const Color(0xFF155E75)),
+    darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF155E75), brightness: Brightness.dark),
+    home: const Home(),
+  ));
 }
 
-class _DatabaseLoading extends StatelessWidget {
-  const _DatabaseLoading();
+void save() {
+  groups.removeWhere((g) => g.models.isEmpty);
+  file.writeAsStringSync(encode(groups));
+  changes.value++;
+}
+
+void open(BuildContext c, Widget w) => Navigator.push(c, MaterialPageRoute(builder: (_) => w));
+void say(BuildContext c, String s) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(s)));
+Widget live(Widget Function(BuildContext) build) =>
+    ValueListenableBuilder<int>(valueListenable: changes, builder: (c, _, __) => build(c));
+
+Future<void> addModel(BuildContext context, String type, [Group? group]) async {
+  final brand = TextEditingController();
+  final name = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(group == null ? 'New group: ${titles[type]}' : 'Add model'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: brand, decoration: const InputDecoration(labelText: 'Brand (Vivo)')),
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Model (Y20)')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+      ],
+    ),
+  );
+  final b = brand.text.trim(), n = name.text.trim();
+  if (ok != true || b.isEmpty || n.isEmpty) return;
+  final g = group ?? Group(type, []);
+  if (!g.add(canonicalBrand(groups, b), n)) {
+    if (context.mounted) say(context, 'Ei model agei ache');
+    return;
+  }
+  if (group == null) groups.add(g);
+  save();
+  if (group == null && context.mounted) open(context, GroupPage(g));
+}
+
+class Home extends StatefulWidget {
+  const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  final search = TextEditingController();
+
+  Future<void> menu(String v) async {
+    if (v == 'backup') {
+      await Clipboard.setData(ClipboardData(text: encode(groups)));
+      if (mounted) say(context, 'Backup copy hoyeche. Kothao paste kore rakhun.');
+      return;
+    }
+    try {
+      final data = await Clipboard.getData('text/plain');
+      final restored = decode(data!.text!);
+      if (restored.isEmpty) throw const FormatException();
+      groups = restored;
+      save();
+      if (mounted) say(context, 'Restore hoyeche');
+    } catch (_) {
+      if (mounted) say(context, 'Clipboard-e thik backup nei');
+    }
+  }
+
+  Widget big(String text, IconData icon, Widget page) => Card(
+        child: InkWell(
+          onTap: () => open(context, page),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 36),
+            child: Column(children: [
+              Icon(icon, size: 56),
+              const SizedBox(height: 8),
+              Text(text, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+            ]),
+          ),
+        ),
+      );
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF155E75)),
-        ),
-        home: Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF155E75),
-                      borderRadius: BorderRadius.circular(24),
+  Widget build(BuildContext context) => live((context) {
+        final q = search.text;
+        final found = find(groups, q);
+        return Scaffold(
+          appBar: AppBar(title: const Text('Cover Stock'), actions: [
+            PopupMenuButton<String>(
+              onSelected: menu,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'backup', child: Text('Backup (copy)')),
+                PopupMenuItem(value: 'restore', child: Text('Restore (paste)')),
+              ],
+            ),
+          ]),
+          body: ListView(padding: const EdgeInsets.all(12), children: [
+            TextField(
+              controller: search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Model search korun (Y20, C55...)',
+                prefixIcon: const Icon(Icons.search),
+                border: const OutlineInputBorder(),
+                suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(search.clear)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (normalize(q).isEmpty) ...[
+              big('GLASS', Icons.smartphone, const GlassPage()),
+              big('COVER', Icons.phone_android, const BrandPage('cover')),
+            ] else if (found.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Text('Kono match pawa jayni'))
+            else
+              for (final g in found) GroupCard(g, q),
+          ]),
+        );
+      });
+}
+
+class GroupCard extends StatelessWidget {
+  const GroupCard(this.group, this.query, {super.key});
+  final Group group;
+  final String query;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: InkWell(
+          onTap: () => open(context, GroupPage(group)),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${titles[group.type]}  (${group.models.length} model)', style: Theme.of(context).textTheme.titleLarge),
+              for (final brand in group.brands) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 4),
+                  child: Text(brand, style: TextStyle(fontWeight: FontWeight.bold, color: brandColor(context, brand))),
+                ),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final m in group.models.where((m) => m[0] == brand))
+                    Chip(
+                      label: Text(m[1]),
+                      backgroundColor: matches(m, query) ? Theme.of(context).colorScheme.primaryContainer : null,
                     ),
-                    child: const Icon(Icons.inventory_2_rounded, size: 40, color: Colors.white),
-                  ),
-                  const SizedBox(height: 18),
-                  const Text('Cover Stock', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 8),
-                  const Text('প্রথমবার মডেল তালিকা প্রস্তুত হচ্ছে', style: TextStyle(fontSize: 12)),
-                  const SizedBox(height: 16),
-                  const SizedBox(width: 34, height: 3, child: LinearProgressIndicator()),
                 ]),
-              ),
-            ),
+              ],
+            ]),
           ),
         ),
       );
 }
 
-class _DatabaseStartupError extends StatelessWidget {
-  const _DatabaseStartupError({required this.error});
+Color brandColor(BuildContext context, String brand) {
+  final hue = (brand.codeUnits.fold<int>(0, (a, b) => a * 31 + b) % 360).toDouble();
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return HSLColor.fromAHSL(1, hue, 0.65, dark ? 0.72 : 0.33).toColor();
+}
 
-  final String error;
-
+class GlassPage extends StatelessWidget {
+  const GlassPage({super.key});
   @override
-  Widget build(BuildContext context) => MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(
-          body: SafeArea(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.storage_rounded, size: 48),
-                  const SizedBox(height: 14),
-                  const Text('ডেটাবেস চালু করা যায়নি', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  const Text('অ্যাপটি বন্ধ করে আবার চালু করুন। সমস্যা থাকলে এই বার্তাটি দেখান।', textAlign: TextAlign.center),
-                  const SizedBox(height: 8),
-                  Text(error, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11)),
-                ]),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Glass')),
+        body: ListView(padding: const EdgeInsets.all(12), children: [
+          for (final type in ['flat', 'curved'])
+            Card(
+              child: ListTile(
+                contentPadding: const EdgeInsets.all(24),
+                title: Text(titles[type]!, style: const TextStyle(fontSize: 22)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => open(context, BrandPage(type)),
               ),
             ),
-          ),
-        ),
+        ]),
       );
+}
+
+class BrandPage extends StatelessWidget {
+  const BrandPage(this.type, {super.key});
+  final String type;
+  @override
+  Widget build(BuildContext context) => live((context) {
+        final brands = {for (final g in groups.where((g) => g.type == type)) ...g.brands}.toList()..sort();
+        return Scaffold(
+          appBar: AppBar(title: Text(titles[type]!)),
+          floatingActionButton: FloatingActionButton.extended(
+              onPressed: () => addModel(context, type), icon: const Icon(Icons.add), label: const Text('New group')),
+          body: brands.isEmpty
+              ? const Center(child: Text('Ekhono kono data nei'))
+              : GridView.count(crossAxisCount: 2, childAspectRatio: 1.7, padding: const EdgeInsets.fromLTRB(12, 12, 12, 90), children: [
+                  for (final b in brands)
+                    Card(
+                      child: InkWell(
+                        onTap: () => open(context, ModelPage(type, b)),
+                        child: Center(child: Text(b, style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: brandColor(context, b)))),
+                      ),
+                    ),
+                ]),
+        );
+      });
+}
+
+class ModelPage extends StatelessWidget {
+  const ModelPage(this.type, this.brand, {super.key});
+  final String type, brand;
+  @override
+  Widget build(BuildContext context) => live((context) {
+        final names = {
+          for (final g in groups.where((g) => g.type == type))
+            for (final m in g.models)
+              if (m[0] == brand) m[1]
+        }.toList()
+          ..sort();
+        return Scaffold(
+          appBar: AppBar(title: Text('$brand - ${titles[type]}')),
+          body: ListView(children: [
+            for (final n in names)
+              ListTile(title: Text(n), trailing: const Icon(Icons.chevron_right), onTap: () => open(context, MatchPage(type, brand, n))),
+          ]),
+        );
+      });
+}
+
+class MatchPage extends StatelessWidget {
+  const MatchPage(this.type, this.brand, this.name, {super.key});
+  final String type, brand, name;
+  @override
+  Widget build(BuildContext context) => live((context) => Scaffold(
+        appBar: AppBar(title: Text('$brand $name')),
+        body: ListView(padding: const EdgeInsets.all(12), children: [
+          for (final g in groups.where((g) => g.type == type && g.has(brand, name))) GroupCard(g, '$brand $name'),
+        ]),
+      ));
+}
+
+class GroupPage extends StatelessWidget {
+  const GroupPage(this.group, {super.key});
+  final Group group;
+
+  @override
+  Widget build(BuildContext context) => live((context) => Scaffold(
+        appBar: AppBar(title: Text('Edit: ${titles[group.type]}'), actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_forever),
+            onPressed: () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (c) => AlertDialog(title: const Text('Puro group muchben?'), actions: [
+                  TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Na')),
+                  FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Ha')),
+                ]),
+              );
+              if (ok != true || !context.mounted) return;
+              Navigator.pop(context);
+              groups.remove(group);
+              save();
+            },
+          ),
+        ]),
+        floatingActionButton: FloatingActionButton(onPressed: () => addModel(context, group.type, group), child: const Icon(Icons.add)),
+        body: ListView(padding: const EdgeInsets.only(bottom: 90), children: [
+          for (final m in group.models)
+            ListTile(
+              title: Text('${m[0]} ${m[1]}'),
+              trailing: IconButton(
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: () {
+                  group.models.remove(m);
+                  save();
+                },
+              ),
+            ),
+        ]),
+      ));
 }

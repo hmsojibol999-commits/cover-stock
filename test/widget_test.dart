@@ -1,19 +1,23 @@
-import 'package:cover_stock/data/models.dart';
+import 'dart:io';
+import 'package:cover_stock/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('the app has separate accessory categories', () {
-    expect(ItemType.values, [ItemType.cover, ItemType.glass, ItemType.lens]);
+  final groups = decode(File('assets/data.json').readAsStringSync());
+
+  test('owner data has three flat glass groups', () {
+    expect(groups.map((g) => g.type), ['flat', 'flat', 'flat']);
   });
 
-  test('tablets do not expose camera lens compatibility', () {
-    const tablet = DeviceModel(
-      id: 1,
-      brandId: 1,
-      name: 'Test Tablet',
-      deviceKind: DeviceKind.tablet,
-      stock: {},
-    );
-    expect(tablet.availableTypes, [ItemType.cover, ItemType.glass]);
+  test('search ignores case and spaces and keeps groups apart', () {
+    expect(find(groups, 'y 20').length, 1);
+    expect(find(groups, 'vivo y29').length, 2);
+    expect(find(groups, 'C3').length, 1);
+    expect(find(groups, 'zzz'), isEmpty);
+  });
+
+  test('duplicates are refused and data survives a round trip', () {
+    expect(groups.first.add('vivo', 'y-20'), isFalse);
+    expect(encode(decode(encode(groups))), encode(groups));
   });
 }

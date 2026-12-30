@@ -1,0 +1,61 @@
+import 'dart:convert';
+
+/// Lower case, without spaces and punctuation. '+' is kept: A1 and A1+ differ.
+String normalize(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9+]'), '');
+
+class Group {
+  Group(this.type, this.models);
+  final String type;
+  final List<List<String>> models;
+
+  Set<String> get brands => {for (final m in models) m[0]};
+  bool has(String brand, String name) =>
+      models.any((m) => normalize(m[0]) == normalize(brand) && normalize(m[1]) == normalize(name));
+  bool add(String brand, String name) {
+    if (has(brand, name)) return false;
+    models.add([brand, name]);
+    return true;
+  }
+}
+
+/// File format: [{"type": "flat", "brands": {"Vivo": "Y20,Y21"}}]
+List<Group> decode(String text) => [
+      for (final g in jsonDecode(text) as List)
+        (g['brands'] as Map<String, dynamic>).entries.fold(Group(g['type'] as String, []), (group, e) {
+          for (final n in (e.value as String).split(',')) {
+            if (n.trim().isNotEmpty) group.add(e.key, n.trim());
+          }
+          return group;
+        })
+    ];
+
+String encode(List<Group> groups) => jsonEncode([
+      for (final g in groups)
+        {
+          'type': g.type,
+          'brands': {for (final b in g.brands) b: g.models.where((m) => m[0] == b).map((m) => m[1].replaceAll(',', ' ')).join(',')}
+        }
+    ]);
+
+String canonicalBrand(List<Group> groups, String brand) {
+  for (final g in groups) {
+    for (final b in g.brands) {
+      if (normalize(b) == normalize(brand)) return b;
+    }
+  }
+  return brand;
+}
+
+bool matches(List<String> m, String query) {
+  final q = normalize(query);
+  return q.isNotEmpty && (normalize(m[1]) == q || normalize('${m[0]}${m[1]}') == q);
+}
+
+/// Exact model matches win; otherwise partial matches.
+List<Group> find(List<Group> groups, String query) {
+  final q = normalize(query);
+  if (q.isEmpty) return [];
+  final exact = groups.where((g) => g.models.any((m) => matches(m, query))).toList();
+  if (exact.isNotEmpty) return exact;
+  return groups.where((g) => g.models.any((m) => normalize('${m[0]}${m[1]}').contains(q))).toList();
+}
