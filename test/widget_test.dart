@@ -16,6 +16,12 @@ void main() {
     expect(find(groups, 'zzz'), isEmpty);
   });
 
+  test('short brand names work', () {
+    expect(find(groups, 'RM A1'), find(groups, 'Redmi A1'));
+    expect(find(groups, 'R-ME C55').length, 1);
+    expect(canonicalBrand(groups, '1+'), 'OnePlus');
+  });
+
   test('duplicates are refused and data survives a round trip', () {
     expect(groups.first.add('vivo', 'y-20'), isFalse);
     expect(encode(decode(encode(groups))), encode(groups));

@@ -65,8 +65,9 @@ Future<void> addModel(BuildContext context, String type, [Group? group]) async {
     builder: (c) => AlertDialog(
       title: Text(group == null ? 'New group: ${titles[type]}' : 'Add model'),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(controller: brand, decoration: const InputDecoration(labelText: 'Brand (Vivo)')),
-        TextField(controller: name, decoration: const InputDecoration(labelText: 'Model (Y20)')),
+        TextField(controller: brand, decoration: const InputDecoration(labelText: 'Brand (Vivo / VI)')),
+        const SizedBox(height: 12),
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Model (Y20, Y21, Y22)')),
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
@@ -77,10 +78,13 @@ Future<void> addModel(BuildContext context, String type, [Group? group]) async {
   final b = brand.text.trim(), n = name.text.trim();
   if (ok != true || b.isEmpty || n.isEmpty) return;
   final g = group ?? Group(type, []);
-  if (!g.add(canonicalBrand(groups, b), n)) {
-    if (context.mounted) say(context, 'Ei model agei ache');
-    return;
+  final full = canonicalBrand(groups, b);
+  var added = 0, skipped = 0;
+  for (final one in n.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+    g.add(full, one) ? added++ : skipped++;
   }
+  if (context.mounted) say(context, '$added ta add holo${skipped > 0 ? ', $skipped ta agei chilo' : ''}');
+  if (added == 0) return;
   if (group == null) groups.add(g);
   save();
   if (group == null && context.mounted) open(context, GroupPage(g));
