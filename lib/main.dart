@@ -94,6 +94,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   final search = TextEditingController();
+  String filter = '';
 
   Future<void> menu(String v) async {
     if (v == 'backup') {
@@ -139,7 +140,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) => live((context) {
         final q = search.text;
-        final found = find(groups, q);
+        final found = find(filter.isEmpty ? groups : groups.where((g) => g.type == filter).toList(), q);
         return Scaffold(
           appBar: AppBar(title: const Text('Cover Stock'), actions: [
             PopupMenuButton<String>(
@@ -160,6 +161,11 @@ class _HomeState extends State<Home> {
                 suffixIcon: q.isEmpty ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(search.clear)),
               ),
             ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+              for (final e in {'': 'Sob', ...titles}.entries)
+                ChoiceChip(label: Text(e.value), selected: filter == e.key, onSelected: (_) => setState(() => filter = e.key)),
+            ]),
             const SizedBox(height: 12),
             if (normalize(q).isEmpty) ...[
               big('GLASS', Icons.smartphone, countModels((g) => g.type != 'cover'), const [Color(0xFF0E7490), Color(0xFF2563EB)], const GlassPage()),
