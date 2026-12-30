@@ -27,6 +27,29 @@ void main() {
     });
   });
 
+  test('exact matches are separated from variants', () {
+    final snapshot = AppSnapshot(
+      brands: const [DeviceBrand(id: 1, name: 'Vivo')],
+      models: const [
+        DeviceModel(id: 1, brandId: 1, name: 'V20', stock: {}),
+        DeviceModel(id: 2, brandId: 1, name: 'V20 SE', stock: {}),
+        DeviceModel(id: 3, brandId: 1, name: 'V2036', stock: {}),
+        DeviceModel(id: 4, brandId: 1, name: 'Y20', stock: {}),
+        DeviceModel(id: 5, brandId: 1, name: 'V20+', stock: {}),
+      ],
+      groups: const [],
+      threshold: 2,
+      darkMode: false,
+      wrongPairs: const {},
+      pairOverrides: const {},
+    );
+    final result = snapshot.searchSplit('v20');
+    expect(result.exact.map((m) => m.id), [1]);
+    expect(result.related.map((m) => m.id).toSet(), {2, 3, 5});
+    expect(snapshot.searchSplit('v20+').exact.single.id, 5);
+    expect(snapshot.searchSplit('vivo v২০').exact.single.id, 1);
+  });
+
   test('tablet exposes Cover and Glass, never Lens', () {
     const tablet = DeviceModel(
       id: 1,

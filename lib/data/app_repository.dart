@@ -29,6 +29,15 @@ class AppRepository {
       stockByModel[id]![ItemTypeText.parse(row['item_type'])] = row['count'] as int;
     }
 
+    final trackedByModel = <int, Set<ItemType>>{};
+    for (final row in stockRows) {
+      if (row['tracked'] == 1) {
+        trackedByModel
+            .putIfAbsent(row['model_id'] as int, () => {})
+            .add(ItemTypeText.parse(row['item_type']));
+      }
+    }
+
     final models = modelRows.map((row) {
       final id = row['id'] as int;
       return DeviceModel(
@@ -37,6 +46,7 @@ class AppRepository {
         name: row['name'] as String,
         deviceKind: DeviceKindText.parse(row['device_kind']),
         releaseYear: row['release_year'] as int?,
+        tracked: trackedByModel[id] ?? const {},
         stock: {
           for (final type in ItemType.values) type: stockByModel[id]?[type] ?? 0,
         },
@@ -254,7 +264,7 @@ class AppRepository {
       final next = (current + delta).clamp(0, 999999).toInt();
       await txn.insert(
         'stocks',
-        {'model_id': modelId, 'item_type': type.key, 'count': next},
+        {'model_id': modelId, 'item_type': type.key, 'count': next, 'tracked': 1},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       return next;
@@ -264,7 +274,7 @@ class AppRepository {
   Future<void> setStock(int modelId, ItemType type, int count) async {
     await _db.insert(
       'stocks',
-      {'model_id': modelId, 'item_type': type.key, 'count': count.clamp(0, 999999).toInt()},
+      {'model_id': modelId, 'item_type': type.key, 'count': count.clamp(0, 999999).toInt(), 'tracked': 1},
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -471,6 +481,7 @@ class AppRepository {
           await txn.insert(table, row);
         }
       }
+      await txn.execute('UPDATE stocks SET tracked = 1 WHERE count > 0');
       final threshold = await txn.query('settings', where: 'key = ?', whereArgs: ['threshold']);
       if (threshold.isEmpty) await txn.insert('settings', {'key': 'threshold', 'value': '2'});
       final dark = await txn.query('settings', where: 'key = ?', whereArgs: ['dark_mode']);
@@ -681,7 +692,7 @@ class AppRepository {
           }
           await txn.insert(
             'stocks',
-            {'model_id': modelId, 'item_type': itemType.key, 'count': count},
+            {'model_id': modelId, 'item_type': itemType.key, 'count': count, 'tracked': 1},
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }

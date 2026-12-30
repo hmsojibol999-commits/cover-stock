@@ -80,8 +80,11 @@ class DeviceModel {
     required this.stock,
     this.deviceKind = DeviceKind.phone,
     this.releaseYear,
+    this.tracked = const {},
   });
 
+  /// Part types the shop has actually stocked at least once.
+  final Set<ItemType> tracked;
   final int id;
   final int brandId;
   final String name;
@@ -146,8 +149,48 @@ String pairKey(ItemType type, int firstId, int secondId) {
   return '${type.key}:$low:$high';
 }
 
-String normalizeSearch(String input) =>
-    input.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+/// Lower-cased words. Bengali digits become ASCII, and "+" is kept as "plus"
+/// so that "S24+" never collapses into "S24".
+List<String> searchWords(String input) {
+  var text = input.toLowerCase();
+  for (var digit = 0; digit < 10; digit++) {
+    text = text.replaceAll(String.fromCharCode(0x09E6 + digit), '$digit');
+  }
+  return text
+      .replaceAll('+', ' plus ')
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((word) => word.isNotEmpty)
+      .toList();
+}
+
+String normalizeSearch(String input) => searchWords(input).join();
+
+/// Matches only from the start of a word. 0 = full name, 1 = exact ending,
+/// 2 = a variant (V20 -> V20 SE), 3 = longer word (V20 -> V2036), null = none.
+int? matchRank(String needle, String brand, String model) {
+  final brandKey = normalizeSearch(brand);
+  final words = searchWords(model);
+  int? best;
+  for (var start = 0; start < words.length; start++) {
+    for (final prefix in ['', brandKey]) {
+      var text = prefix;
+      var boundary = prefix == needle;
+      int? rank;
+      for (var i = start; i < words.length; i++) {
+        text += words[i];
+        if (text != needle) continue;
+        if (i == words.length - 1) {
+          rank = start == 0 ? 0 : 1;
+        } else {
+          boundary = true;
+        }
+      }
+      if (rank == null && text.startsWith(needle)) rank = boundary ? 2 : 3;
+      if (rank != null && (best == null || rank < best)) best = rank;
+    }
+  }
+  return best;
+}
 
 class AppSnapshot {
   AppSnapshot({
@@ -183,24 +226,17 @@ class AppSnapshot {
   DeviceModel? modelFor(int modelId) => _modelById[modelId];
 
   List<DeviceModel> searchModels(String query) {
-    final needle = normalizeSearch(query.trim());
-    if (needle.isEmpty) return const [];
+    final result = searchSplit(query);
+    return [...result.exact, ...result.related];
+  }
+
+  ({List<DeviceModel> exact, List<DeviceModel> related}) searchSplit(String query) {
+    final needle = normalizeSearch(query);
+    if (needle.isEmpty) return (exact: <DeviceModel>[], related: <DeviceModel>[]);
     final matches = <({DeviceModel model, int rank})>[];
     for (final model in models) {
-      final brand = brandFor(model.brandId)?.name ?? '';
-      final modelKey = normalizeSearch(model.name);
-      final joined = normalizeSearch('$brand ${model.name}');
-      if (modelKey == needle) {
-        matches.add((model: model, rank: 0));
-      } else if (joined == needle) {
-        matches.add((model: model, rank: 1));
-      } else if (modelKey.startsWith(needle)) {
-        matches.add((model: model, rank: 2));
-      } else if (modelKey.contains(needle)) {
-        matches.add((model: model, rank: 3));
-      } else if (joined.contains(needle)) {
-        matches.add((model: model, rank: 4));
-      }
+      final rank = matchRank(needle, brandFor(model.brandId)?.name ?? '', model.name);
+      if (rank != null) matches.add((model: model, rank: rank));
     }
     matches.sort((a, b) {
       final rank = a.rank.compareTo(b.rank);
@@ -211,7 +247,10 @@ class AppSnapshot {
       if (brand != 0) return brand;
       return a.model.name.compareTo(b.model.name);
     });
-    return matches.map((entry) => entry.model).toList(growable: false);
+    return (
+      exact: [for (final m in matches) if (m.rank <= 1) m.model],
+      related: [for (final m in matches) if (m.rank > 1) m.model],
+    );
   }
 
   List<CompatibilitySuggestion> alternativesFor(

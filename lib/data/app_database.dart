@@ -17,7 +17,7 @@ class AppDatabase {
     final path = p.join(directory.path, 'cover_stock.sqlite');
     final database = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: _createSchema,
       onUpgrade: _upgradeSchema,
@@ -51,6 +51,7 @@ class AppDatabase {
         model_id INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
         item_type TEXT NOT NULL,
         count INTEGER NOT NULL DEFAULT 0 CHECK(count >= 0),
+        tracked INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(model_id, item_type)
       )
     ''');
@@ -108,6 +109,10 @@ class AppDatabase {
       await db.execute("ALTER TABLE compatibility_groups ADD COLUMN evidence_urls TEXT NOT NULL DEFAULT '[]'");
       await db.execute("ALTER TABLE compatibility_groups ADD COLUMN evidence_note TEXT NOT NULL DEFAULT ''");
       await db.execute('CREATE INDEX IF NOT EXISTS idx_models_name ON models(name COLLATE NOCASE)');
+    }
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE stocks ADD COLUMN tracked INTEGER NOT NULL DEFAULT 0');
+      await db.execute('UPDATE stocks SET tracked = 1 WHERE count > 0');
     }
   }
 
