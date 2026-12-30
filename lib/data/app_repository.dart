@@ -328,7 +328,6 @@ class AppRepository {
       if (type == ItemType.lens && modelRows.any((row) => DeviceKindText.parse(row['device_kind']) == DeviceKind.tablet)) {
         throw const FormatException('ট্যাবলেটের Lens compatibility group করা যাবে না');
       }
-      final placeholders = List.filled(uniqueIds.length, '?').join(',');
       final wrongRows = await txn.query('compatibility_wrong', where: 'item_type = ?', whereArgs: [type.key]);
       final wrong = wrongRows.map((row) => pairKey(type, row['model_a'] as int, row['model_b'] as int)).toSet();
       for (var a = 0; a < uniqueIds.length; a++) {
@@ -337,15 +336,6 @@ class AppRepository {
             throw const FormatException('এই মডেল জোড়া আগে WRONG হিসেবে বাদ দেওয়া হয়েছে; নতুন গ্রুপে ফিরিয়ে আনা যাবে না।');
           }
         }
-      }
-      final occupied = await txn.rawQuery('''
-        SELECT m.model_id, g.label FROM compatibility_members m
-        JOIN compatibility_groups g ON g.id = m.group_id
-        WHERE g.item_type = ? AND m.model_id IN ($placeholders)
-        AND (? IS NULL OR g.id != ?)
-      ''', [type.key, ...uniqueIds, id, id]);
-      if (occupied.isNotEmpty) {
-        throw const FormatException('একই ধরনের পার্টের জন্য কোনো মডেল অন্য গ্রুপে আছে। আগে সেটি সরান।');
       }
       final groupId = id == null
           ? await txn.insert('compatibility_groups', {

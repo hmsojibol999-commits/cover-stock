@@ -427,23 +427,6 @@ class AppDatabase {
         );
         if (existingGroup.isNotEmpty) continue;
 
-        var hasMembershipConflict = false;
-        for (final modelId in memberIds) {
-          final occupied = await txn.rawQuery('''
-            SELECT 1
-            FROM compatibility_members AS members
-            INNER JOIN compatibility_groups AS groups
-              ON groups.id = members.group_id
-            WHERE members.model_id = ? AND groups.item_type = ?
-            LIMIT 1
-          ''', [modelId, itemType.key]);
-          if (occupied.isNotEmpty) {
-            hasMembershipConflict = true;
-            break;
-          }
-        }
-        if (hasMembershipConflict) continue;
-
         final groupId = await txn.insert('compatibility_groups', {
           'item_type': itemType.key,
           'label': label,

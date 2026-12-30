@@ -24,6 +24,9 @@ jobs:
       - name: Build phone and tablet model catalogue for offline use
         run: python3 scripts/build_catalog.py --ref develop
 
+      - name: Add the owner's combo glass/cover data
+        run: python3 scripts/import_combo.py
+
       - name: Set up Java for Android Gradle
         uses: actions/setup-java@v6.3.0
         with:
