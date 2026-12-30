@@ -50,6 +50,9 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Add combo glass/cover data
+        run: python3 scripts/import_combo.py
+
       - name: Build release APK
         run: flutter build apk --release
 
